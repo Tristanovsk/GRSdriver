@@ -45,6 +45,9 @@ The paths are those of the author's machine; set them to your own copy of the pr
    * - ``GRSdriver_subsetting``
      - the Sentinel-2 L1C ``.SAFE`` of tile T31TFJ for 2022 (one per month is used); the subsets
        are written in a temporary directory
+   * - ``GRSdriver_S2_viewing_angles``
+     - one Sentinel-2 L1C ``.SAFE`` near nadir (T55KDV, 2016-11-15, relative orbit R016); only the
+       angle grids and detector masks are read
    * - ``GRSdriver_landsat9_TIR``
      - one Landsat 9 Collection-2 L1 product (path/row 196/030, 2022-11-20)
    * - ``GRSdriver_landsat9_L1_CAMS``

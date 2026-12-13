@@ -2,6 +2,13 @@
 
 All notable changes to GRSdriver are listed here, most recent first.
 
+## Unreleased
+
+- New tutorial `GRSdriver_S2_viewing_angles`: viewing angles of 2.2 against 2.1 on a near-nadir Sentinel-2
+  image (T55KDV, 2016-11-15): error at the metadata nodes (up to 0.49 deg for 2.1, 0.0034 deg for 2.2), change
+  of the products, jump of viewing direction at the detector boundaries (underestimated by 5-27 % by 2.1, median
+  per band).
+
 ## v2.2.0 (2026-12-13)
 
 - Sentinel-2 viewing angles: the plane of each band and detector is fitted to the horizontal components of
