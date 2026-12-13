@@ -4,6 +4,17 @@ All notable changes to GRSdriver are listed here, most recent first.
 
 ## Unreleased
 
+- Sentinel-2 viewing angles: the plane of each band and detector is fitted to the horizontal components of
+  the unit vector toward the sensor, `sin(vza) (sin(vaa), cos(vaa))`, and converted back into angles, instead
+  of one plane on the zenith and one on the azimuth. Near nadir the azimuth spans 50-60 deg over one detector
+  and is far from linear: the angle planes missed the metadata directions by up to 0.3 deg and underestimated
+  the change of viewing direction across the detector boundaries by 8-11 % (T55KDV, 2016-11-15), which matters
+  for the sunglint (detector stripes, wind from the glint gap). The vector planes reproduce the metadata nodes
+  to 0.002 deg. New static methods `view_vector` and `view_angles`; `raw_view_ang` gains `ux` and `uy`.
+- Sentinel-2 angle grids: nodes at `ULX + COL_STEP j`, `ULY - ROW_STEP i` (5000 m) instead of 23 nodes spread
+  over the 109.8 km of the tile (4991 m), a position error of up to 200 m.
+- Products change: `vza` and `raa` of Sentinel-2 (largest near nadir and at the detector boundaries), and
+  slightly `sza` (sun-grid node positions).
 - Python 3.9 (end of life) no longer supported: `requires-python >= 3.10`; tests on 3.10, 3.12 and 3.13.
 
 ## v2.1.1 (2026-11-14)

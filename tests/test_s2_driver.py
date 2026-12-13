@@ -129,3 +129,71 @@ def test_n_workers_identical():
         prods.append(l1c.prod)
     for var in ('bands', 'vza', 'raa', 'sza'):
         np.testing.assert_array_equal(prods[0][var].values, prods[1][var].values)
+
+
+def test_angle_grid_nodes(l1c):
+    '''Nodes of the metadata angle grids at ULX + 5000 j, ULY - 5000 i (COL_STEP, ROW_STEP).'''
+    minx, _, _, maxy = l1c.bounds.values[0]
+    for grid in (l1c.raw_sun_ang, l1c.raw_view_ang):
+        assert grid.x.values[0] == minx and grid.y.values[0] == maxy
+        np.testing.assert_array_equal(np.diff(grid.x.values), 5000.)
+        np.testing.assert_array_equal(np.diff(grid.y.values), -5000.)
+
+
+def test_view_vector_round_trip():
+    rng = np.random.default_rng(0)
+    vza, vazi = rng.uniform(0.01, 12, 1000), rng.uniform(0, 360, 1000)
+    ux, uy = Sentinel2Driver.view_vector(vza, vazi)
+    vza2, vazi2 = Sentinel2Driver.view_angles(ux.copy(), uy.copy())
+    np.testing.assert_allclose(vza2, vza, atol=1e-9)
+    np.testing.assert_allclose((vazi2 - vazi + 180) % 360 - 180, 0, atol=1e-7)
+
+
+def test_view_planes_at_the_nodes(l1c):
+    '''The planes of the viewing-vector components reproduce the directions of the metadata nodes of each
+    band and detector to < 0.01 deg (planes fitted to the zenith and azimuth angles: up to ~0.3 deg near nadir).'''
+    raw = l1c.raw_view_ang
+    worst = 0.
+    for bandId in l1c.band_idx:
+        for det in raw.detectorId.values:
+            g = raw.sel(bandId=bandId, detectorId=det)
+            ok = np.isfinite(g.ux.values)
+            if ok.sum() < 3:
+                continue
+            x, y = np.meshgrid(g.x.values, g.y.values, indexing=l1c.indexing)
+            fit = {}
+            for c in ('ux', 'uy'):
+                beta = l1c.data_fitting(g.x.values, g.y.values, g[c])
+                fit[c] = beta[0] * x[ok] + beta[1] * y[ok] + beta[2]
+            err = np.degrees(np.hypot(fit['ux'] - g.ux.values[ok], fit['uy'] - g.uy.values[ok]))
+            worst = max(worst, err.max())
+    assert worst < 0.01
+
+
+def test_view_angles_match_the_nodes(l1c):
+    '''Product angles at the pixels nearest to the metadata nodes of the detector that sees them.'''
+    prod, raw = l1c.prod, l1c.raw_view_ang
+    sazi = l1c.raw_sun_ang.sazi
+    x, y = prod.x.values, prod.y.values
+    n = 0
+    for iwl, bandId in enumerate(l1c.band_idx):
+        mask = l1c.get_detector_mask(bandId=bandId, resolution=l1c.resolution_angle)
+        mask = mask[np.ix_(np.round((y - l1c.transform_angle.f) / l1c.transform_angle.e - 0.5).astype(int),
+                           np.round((x - l1c.transform_angle.c) / l1c.transform_angle.a - 0.5).astype(int))]
+        for xn in raw.x.values[(raw.x.values > x.min()) & (raw.x.values < x.max())]:
+            for yn in raw.y.values[(raw.y.values > y.min()) & (raw.y.values < y.max())]:
+                j, i = np.abs(x - xn).argmin(), np.abs(y - yn).argmin()
+                det = mask[i, j]
+                if det not in raw.detectorId.values:
+                    continue
+                node = raw.sel(bandId=bandId, detectorId=det, x=xn, y=yn)
+                if not np.isfinite(node.vza):
+                    continue
+                u_node = np.array(Sentinel2Driver.view_vector(float(node.vza), float(node.vazi)))
+                vaa = float(prod.raa.values[iwl, i, j]) + float(sazi.sel(x=xn, y=yn))
+                u_prod = np.array(Sentinel2Driver.view_vector(float(prod.vza.values[iwl, i, j]), vaa))
+                # pixel centre up to half a pixel from the node: < 0.005 deg of direction
+                assert np.degrees(np.hypot(*(u_prod - u_node))) < 0.01
+                n += 1
+    if n == 0:
+        pytest.skip('no metadata node inside the subset')

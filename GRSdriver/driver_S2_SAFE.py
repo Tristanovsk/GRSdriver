@@ -172,9 +172,11 @@ class Sentinel2Driver():
 
     The viewing angles are provided in the metadata on a coarse 5 km grid for
     each band and each detector. For each band and detector, a plane is fitted
-    to these values (least squares); the plane of the detector
+    (least squares) to the horizontal components of the unit vector toward the
+    sensor, ``sin(vza) (sin(vaa), cos(vaa))``, which are nearly linear over a
+    detector (the angles are not, near nadir); the plane of the detector
     seen by each pixel (detector footprint mask ``DETFOO``) is then evaluated on
-    the ``resolution_angle`` grid. The result is resampled (nearest neighbour)
+    the ``resolution_angle`` grid and converted back into angles. The result is resampled (nearest neighbour)
     on the grid of the bands.
 
     Usage::
@@ -621,24 +623,28 @@ class Sentinel2Driver():
         Read the sun and viewing angle grids of the granule metadata.
 
         Sets ``raw_sun_ang`` (``sza``, ``sazi``), ``raw_view_ang``
-        (``vza``, ``vazi`` per ``bandId`` and ``detectorId``), ``detector_num``
-        and the mean solar angles ``mean_sza`` and ``mean_sun_azi``.
+        (``vza``, ``vazi`` per ``bandId`` and ``detectorId``, and the components ``ux``, ``uy`` of the
+        viewing vector, see :meth:`view_vector`), ``detector_num`` and the mean solar angles ``mean_sza``
+        and ``mean_sun_azi``.
+
+        The grid nodes are at ``ULX + COL_STEP j`` and ``ULY - ROW_STEP i`` (5000 m in the metadata): the
+        first node is the upper-left corner of the tile, and the 23 nodes extend 200 m beyond the 109.8 km
+        of the tile.
         '''
 
         minx, miny, maxx, maxy = self.bounds.values[0]
         root = ET.fromstring(self._granule_xml)
 
-        raw_sza = self.parse_angular_grid_node(root.find('.//Tile_Angles/Sun_Angles_Grid/Zenith'))
+        sun_zenith = root.find('.//Tile_Angles/Sun_Angles_Grid/Zenith')
+        raw_sza = self.parse_angular_grid_node(sun_zenith)
         raw_sazi = self.parse_angular_grid_node(root.find('.//Tile_Angles/Sun_Angles_Grid/Azimuth'))
         self.mean_sza= np.nanmean(raw_sza)
         self.mean_sun_azi = np.nanmean(raw_sazi)
 
-        # compute x and y for angle grids
-        # check dimension
-        Nx, Ny = raw_sza.shape
-
-        xang = np.linspace(minx, maxx, Nx)
-        yang = np.linspace(miny, maxy, Ny)[::-1]
+        # coordinates of the grid nodes (rows from North to South)
+        Nrow, Ncol = raw_sza.shape
+        xang = minx + float(sun_zenith.findtext('COL_STEP')) * np.arange(Ncol)
+        yang = maxy - float(sun_zenith.findtext('ROW_STEP')) * np.arange(Nrow)
 
         raw_sun_ang = xr.Dataset(data_vars=dict(sza=(['y', 'x'], raw_sza),
                                                 sazi=(['y', 'x'], raw_sazi)),
@@ -656,8 +662,8 @@ class Sentinel2Driver():
         Nband, Ndetector = np.max(bandIds) + 1, np.max(detectorIds) + 1
 
         # allocate/fill rasters
-        vza = np.full((Nband, Ndetector, Nx, Ny), np.nan, dtype=float)
-        vazi = np.full((Nband, Ndetector, Nx, Ny), np.nan, dtype=float)
+        vza = np.full((Nband, Ndetector, Nrow, Ncol), np.nan, dtype=float)
+        vazi = np.full((Nband, Ndetector, Nrow, Ncol), np.nan, dtype=float)
 
         for angleID in root.findall('.//Tile_Angles/Viewing_Incidence_Angles_Grids'):
             iband = int(angleID.attrib['bandId'])
@@ -665,8 +671,9 @@ class Sentinel2Driver():
             vza[iband, idetector] = self.parse_angular_grid_node(angleID.find('Zenith'))
             vazi[iband, idetector] = self.parse_angular_grid_node(angleID.find('Azimuth'))
 
-        raw_view_ang = xr.Dataset(data_vars=dict(vza=(['bandId', 'detectorId', 'y', 'x'], vza),
-                                                 vazi=(['bandId', 'detectorId', 'y', 'x'], vazi)),
+        ux, uy = self.view_vector(vza, vazi)
+        dims = ['bandId', 'detectorId', 'y', 'x']
+        raw_view_ang = xr.Dataset(data_vars=dict(vza=(dims, vza), vazi=(dims, vazi), ux=(dims, ux), uy=(dims, uy)),
                                   coords=dict(bandId=range(Nband),
                                               detectorId=range(Ndetector),
                                               x=xang, y=yang))
@@ -692,6 +699,35 @@ class Sentinel2Driver():
 
         self.get_raw_angles()
         self.get_all_band_angles( method=method)
+
+    @staticmethod
+    def view_vector(vza, vazi):
+        '''
+        Horizontal components of the unit vector toward the sensor.
+
+        :param vza: viewing zenith angle (deg)
+        :param vazi: viewing azimuth angle (deg, clockwise from North)
+        :return: ``ux`` (East), ``uy`` (North): ``sin(vza) sin(vazi)``, ``sin(vza) cos(vazi)``
+        '''
+        s = np.sin(np.radians(vza))
+        return s * np.sin(np.radians(vazi)), s * np.cos(np.radians(vazi))
+
+    @staticmethod
+    def view_angles(ux, uy):
+        '''
+        Viewing zenith and azimuth angles (deg) from the components of the viewing vector (inverse of
+        :meth:`view_vector`), computed in place of ``ux`` and ``uy`` (float arrays, NaN kept).
+
+        :param ux: East component, overwritten by the viewing zenith angle
+        :param uy: North component, overwritten by the viewing azimuth angle
+        :return: ``(vza, vazi)``, the arrays ``ux`` and ``uy``
+        '''
+        sin_vza = np.hypot(ux, uy)
+        np.degrees(np.arctan2(ux, uy), out=uy)
+        uy %= 360
+        np.clip(sin_vza, 0, 1, out=sin_vza)
+        np.degrees(np.arcsin(sin_vza), out=ux)
+        return ux, uy
 
     @staticmethod
     def linfit(beta, x):
@@ -800,7 +836,7 @@ class Sentinel2Driver():
         a plane is fitted for each detector, then evaluated on the pixels
         of that detector.
 
-        :param xarr: raw angle grids (bandId, detectorId, y, x), e.g. ``raw_view_ang.vza``
+        :param xarr: raw grids (bandId, detectorId, y, x), e.g. ``raw_view_ang.ux``
         :param bandId: band index (0 to 12)
         :param resolution: pixel size (m) of the detector mask
         :param detector_mask_name: name of the detector mask in the L1C product
@@ -886,20 +922,15 @@ class Sentinel2Driver():
         # -----------------------------------------------------------------
         new_sun_ang = self.raw_sun_ang.interp(x=new_x, y=new_y, method=method)
 
-        # ------------------------------------------------------
-        # Viewing angles (not easy!) based on 2D-plane fitting
-        # ------------------------------------------------------
-        raw_vza = self.raw_view_ang.vza
-        raw_vazi = self.raw_view_ang.vazi
-
-        # ---------------------------------------------------------
-        # convert vza, azi angles into cartesian vector components
-        # (NOT NEEDED FOR THE MOMENT!!)
-        # ---------------------------------------------------------
-        # np.tan(np.deg2rad(view_ang.vza)) * np.sin(np.deg2rad(view_ang.vazi))
-        # np.tan(np.deg2rad(view_ang.vza)) * np.cos(np.deg2rad(view_ang.vazi))
-        # dx.name = 'dx'
-        # dy.name = 'dy'
+        # --------------------------------------------------------------------------
+        # Viewing angles: a plane per band and detector fitted to the components of
+        # the viewing vector, which are nearly linear over a detector (residuals of
+        # ~0.002 deg at the nodes). The zenith and azimuth angles are not: near nadir
+        # the azimuth spans tens of degrees over one detector, and planes fitted to
+        # the angles were wrong by up to ~0.3 deg in direction at the boundaries.
+        # --------------------------------------------------------------------------
+        raw_ux = self.raw_view_ang.ux
+        raw_uy = self.raw_view_ang.uy
 
         new_vza = np.empty((len(band_idx), self.width, self.height), dtype=np.float32)
         raa = np.empty((len(band_idx), self.width, self.height), dtype=np.float32)
@@ -909,14 +940,14 @@ class Sentinel2Driver():
             ibandId, bandId = item
             if self.verbose:
                 print('Band number ' + str(bandId) + ' is being loaded')
-            # the detector mask is read once and shared by zenith and azimuth
+            # the detector mask is read once and shared by the two components
             mask = self.get_detector_mask(bandId=bandId, resolution=self.resolution_angle)
-            new_vza[ibandId] = self.get_band_angle_as_numpy(raw_vza, bandId=bandId,
-                                                            resolution=self.resolution_angle, mask=mask)
-            raa[ibandId] = self.get_band_angle_as_numpy(raw_vazi, bandId=bandId,
-                                                        resolution=self.resolution_angle, mask=mask)
-            # relative azimuth computed in place: raa = (vazi - sazi) % 360
-            raa[ibandId] -= sazi
+            ux = self.get_band_angle_as_numpy(raw_ux, bandId=bandId, resolution=self.resolution_angle, mask=mask)
+            uy = self.get_band_angle_as_numpy(raw_uy, bandId=bandId, resolution=self.resolution_angle, mask=mask)
+            vza, vazi = self.view_angles(ux, uy)
+            new_vza[ibandId] = vza
+            # relative azimuth: raa = (vazi - sazi) % 360
+            np.subtract(vazi, sazi, out=raa[ibandId])
             raa[ibandId] %= 360
 
         # bands processed in parallel threads (mask decoding, numpy and lin2D release the GIL)
