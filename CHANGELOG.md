@@ -8,6 +8,13 @@ All notable changes to GRSdriver are listed here, most recent first.
   image (T55KDV, 2016-11-15): error at the metadata nodes (up to 0.49 deg for 2.1, 0.0034 deg for 2.2), change
   of the products, jump of viewing direction at the detector boundaries (underestimated by 5-27 % by 2.1, median
   per band).
+- Correction of the figures of the v2.2.0 entry, superseded by those of the tutorial (same image, the 13 bands
+  over the whole tile, error measured at the true node positions, so including the node-position error of 2.1):
+  the azimuth spans up to 84 deg over one detector (not 50-60 deg); the angle planes of 2.1 missed the metadata
+  directions by up to 0.49 deg (not 0.3 deg) and underestimated the change of viewing direction across the
+  detector boundaries by 5-27 %, median per band, up to 42 % at one boundary of B02 (not 8-11 %); the vector
+  planes of 2.2 reproduce the metadata nodes to at most 0.0017 deg rms per detector and 0.0034 deg at any node
+  (the 0.002 deg of v2.2.0 is the rms). The code of 2.2.0 is unchanged.
 
 ## v2.2.0 (2026-12-13)
 
