@@ -2,7 +2,7 @@
 
 All notable changes to GRSdriver are listed here, most recent first.
 
-## Unreleased
+## v2.2.0 (2026-12-13)
 
 - Sentinel-2 viewing angles: the plane of each band and detector is fitted to the horizontal components of
   the unit vector toward the sensor, `sin(vza) (sin(vaa), cos(vaa))`, and converted back into angles, instead

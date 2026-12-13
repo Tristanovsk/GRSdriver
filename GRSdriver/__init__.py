@@ -102,7 +102,11 @@ equations.
 #
 # v2.1.1 (2026-11-14):
 # Landsat relative azimuth (vaa - saa) % 360, same convention as Sentinel-2
-__version__='2.1.1'
+#
+# v2.2.0 (2026-12-13):
+# Sentinel-2 viewing angles from planes on the view-vector components, angle-grid nodes on the 5000 m step;
+# Python >= 3.10
+__version__='2.2.0'
 __package__ ='GRSdriver'
 
 from .driver_landsat_col2 import LandsatDriver
